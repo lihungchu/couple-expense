@@ -1,4 +1,4 @@
-const CACHE_NAME = "couple-expense-v22";
+const CACHE_NAME = "couple-expense-v23";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -11,6 +11,8 @@ const APP_SHELL = [
   "./js/chart.js",
   "./js/wallets.js",
   "./js/budgets.js",
+  "./js/credit-cards.js",
+  "./js/credit-ui.js",
   "./manifest.webmanifest",
   "./assets/icons/app-icon.svg",
   "./assets/icons/icon-180.png",

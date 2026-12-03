@@ -150,7 +150,7 @@ export function calculateBudgetSummaries(budgets, expenses, wallets, today, wall
         return difference < 0 ? sum + Math.abs(difference) : sum;
       }, 0);
       const topupTotal = walletTransactions.reduce((sum, entry) => {
-        if (entry.type !== "topup" || entry.affectsBudget !== true) {
+        if (!["topup", "creditCardPayment"].includes(entry.type) || entry.affectsBudget !== true) {
           return sum;
         }
 

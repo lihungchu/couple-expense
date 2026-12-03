@@ -75,6 +75,9 @@ import {
   updateWalletTransactionMode
 } from "./ui.js";
 
+import { createCreditUI } from "./credit-ui.js";
+
+const creditUI = createCreditUI(document.getElementById("creditCardSection"));
 let allExpenses = [];
 let allWallets = [];
 let allWalletTransactions = [];
@@ -397,6 +400,7 @@ dom.closeWalletTransactionEditBtn.addEventListener("click", closeManualWalletTra
 dom.cancelWalletTransactionEditBtn.addEventListener("click", closeManualWalletTransactionDialog);
 
 onAuthStateChanged(auth, (user) => {
+  creditUI.start(user);
   if (unsubscribeExpenses) {
     unsubscribeExpenses();
     unsubscribeExpenses = null;
@@ -441,6 +445,7 @@ onAuthStateChanged(auth, (user) => {
   unsubscribeWallets = subscribeWallets(
     (wallets) => {
       allWallets = wallets;
+      creditUI.setWallets(wallets);
       if (wallets.length > 0) {
         setWalletStatus("");
       }

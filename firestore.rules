@@ -10,6 +10,18 @@ service cloud.firestore {
         ];
     }
 
+    match /creditCards/{cardId} {
+      allow read, write: if isAllowedUser();
+    }
+
+    match /creditCardBills/{billId} {
+      allow read, write: if isAllowedUser();
+    }
+
+    match /creditCardPayments/{paymentId} {
+      allow read, write: if isAllowedUser();
+    }
+
     match /expenses/{expenseId} {
       allow read, write: if isAllowedUser();
     }

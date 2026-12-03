@@ -516,7 +516,7 @@ export function renderBudgets(budgetSummaries) {
 
     const source = document.createElement("p");
     source.className = "budget-source";
-    source.textContent = "根據支出紀錄計算";
+    source.textContent = "支出、儲值、還款與計入預算的調整";
 
     const metrics = document.createElement("div");
     metrics.className = "budget-metrics";
@@ -734,6 +734,7 @@ export function renderWalletTransactions(transactions, wallets, options = {}) {
     const isOutflow = entry.type === "expense"
       || entry.type === "transfer"
       || entry.type === "topup"
+      || entry.type === "creditCardPayment"
       || entry.type === "budgetDeduction"
       || entry.amount < 0;
     amount.className = isOutflow ? "wallet-outflow" : "wallet-inflow";
@@ -876,6 +877,7 @@ function isWalletTransactionVisible(entry, filter) {
 }
 
 function getWalletTransactionEditNote(entry) {
+  if (entry.type === "creditCardPayment") return "由信用卡還款紀錄控制";
   if (entry.type === "expense" || entry.expenseId) {
     return "由支出紀錄控制";
   }
@@ -909,6 +911,7 @@ function getWalletTransactionEmptyText(filter, date) {
 
 function getTransactionTitle(entry, wallets) {
   const walletName = getWalletName(wallets, entry.walletId);
+  if (entry.type === "creditCardPayment") return `${walletName} 信用卡還款`;
   const toWalletName = getWalletName(wallets, entry.toWalletId);
 
   if (entry.type === "income") {

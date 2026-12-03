@@ -799,6 +799,19 @@ select:focus {
   white-space: nowrap;
 }
 
+#creditCardSection,
+#creditCardSection details,
+#creditCardSection form {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+#creditCardSection summary {
+  cursor: pointer;
+  padding: 12px 0;
+}
+
 .wallet-card-actions {
   display: flex;
   gap: 8px;
