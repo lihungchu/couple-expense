@@ -114,6 +114,21 @@ export function isDateInRange(date, startDate, endDate) {
   return Boolean(date && startDate && endDate && date >= startDate && date <= endDate);
 }
 
+export function filterBudgetMonth(budgets, month, today, showEnded = false) {
+  const result = { current: [], upcoming: [] };
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return result;
+  const first = `${month}-01`;
+  const [year, number] = month.split("-").map(Number);
+  const last = `${month}-${new Date(year, number, 0).getDate()}`;
+  budgets.forEach((budget) => {
+    if (budget.archived || budget.startDate > last || budget.endDate < first) return;
+    if (budget.endDate < today && !showEnded) return;
+    const target = month === today.slice(0, 7) && budget.startDate > today ? result.upcoming : result.current;
+    target.push(budget);
+  });
+  return result;
+}
+
 export function calculateBudgetSummaries(budgets, expenses, wallets, today, walletTransactions = []) {
   const walletMap = new Map(wallets.map((wallet) => [wallet.id, wallet]));
 

@@ -317,7 +317,8 @@ export function setActiveView(view) {
   });
 
   dom.bottomNavButtons.forEach((button) => {
-    const isActive = button.dataset.targetView === activeView;
+    const bottomView = ["entry", "wallet", "budget", "records"].includes(activeView) ? activeView : "more";
+    const isActive = button.dataset.targetView === (button.closest(".bottom-nav") ? bottomView : activeView);
     button.classList.toggle("active", isActive);
     button.setAttribute("aria-pressed", String(isActive));
   });
@@ -348,7 +349,9 @@ export function setWalletStatus(message, type = "") {
 }
 
 export function resetWalletTransactionForm() {
+  const type = dom.walletTransactionType.value;
   dom.walletTransactionForm.reset();
+  dom.walletTransactionType.value = type;
   dom.walletTransactionDate.value = todayString();
   dom.walletTransactionAffectsBudget.checked = false;
   updateWalletTransactionMode();
@@ -485,14 +488,14 @@ export function renderBudgetWalletOptions(wallets) {
   });
 }
 
-export function renderBudgets(budgetSummaries) {
-  dom.budgetList.replaceChildren();
+export function renderBudgets(budgetSummaries, container = dom.budgetList) {
+  container.replaceChildren();
 
   if (!budgetSummaries.length) {
     const empty = document.createElement("p");
     empty.className = "empty-state";
-    empty.textContent = "尚無預算，新增一個日期區間開始規劃";
-    dom.budgetList.append(empty);
+    empty.textContent = "沒有符合篩選條件的預算";
+    container.append(empty);
     return;
   }
 
@@ -557,7 +560,7 @@ export function renderBudgets(budgetSummaries) {
     actions.append(edit, archive);
     heading.append(title, range);
     item.append(heading, wallets, source, metrics, over, actions);
-    dom.budgetList.append(item);
+    container.append(item);
   });
 }
 

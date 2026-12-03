@@ -26,6 +26,7 @@ import {
   calculateCategoryStats,
   filterExpensesByDate,
   filterExpensesByMonth,
+  filterBudgetMonth,
   getExpenseDates
 } from "./stats.js";
 import {
@@ -76,7 +77,11 @@ import {
 } from "./ui.js";
 
 import { createCreditUI } from "./credit-ui.js";
+import { setupLayout, installFormLocks } from "./layout.js";
+import { startNavigation, transactionViews, views } from "./navigation.js";
 
+const layout = setupLayout(dom);
+const unlockForm = installFormLocks();
 const creditUI = createCreditUI(document.getElementById("creditCardSection"));
 let allExpenses = [];
 let allWallets = [];
@@ -90,7 +95,6 @@ const WALLET_TRANSACTION_PAGE_SIZE = 20;
 let walletTransactionLimit = WALLET_TRANSACTION_PAGE_SIZE;
 
 const savedMode = localStorage.getItem("mode");
-const savedView = localStorage.getItem("activeView") || "entry";
 localStorage.removeItem("theme");
 sessionStorage.removeItem("sw-refreshing");
 
@@ -101,7 +105,45 @@ dom.budgetStartDate.value = todayString();
 dom.budgetEndDate.value = todayString();
 updateWalletTransactionMode();
 applyTheme(savedMode || "capybara");
-setActiveView(savedView);
+const transactionDrafts = new Map();
+const budgetMonth = document.getElementById("budgetMonthFilter");
+const budgetShowEnded = document.getElementById("budgetShowEnded");
+const upcomingList = document.getElementById("upcomingBudgetList");
+budgetMonth.value = currentMonthString();
+const navigate = startNavigation((view, previous) => {
+  if (view !== previous && transactionViews.includes(previous)) {
+    transactionDrafts.set(previous, [...dom.walletTransactionForm.elements].filter((field) => field.id).map((field) => [field.id, field.value, field.checked]));
+  }
+  if (transactionViews.includes(view)) {
+    document.querySelector(`[data-view="${view}"]`).append(dom.walletTransactionForm);
+    if (view !== previous) {
+      dom.walletTransactionForm.reset();
+      dom.walletTransactionDate.value = todayString();
+      dom.walletTransactionType.value = view;
+      renderWalletOptions(allWallets);
+      for (const [id, value, checked] of transactionDrafts.get(view) || []) {
+        const field = document.getElementById(id); field.value = value; field.checked = checked;
+      }
+    }
+    dom.walletTransactionType.value = view;
+    updateWalletTransactionMode();
+    renderWalletOptions(allWallets);
+    dom.walletTransactionForm.querySelector('[type="submit"]').textContent = `新增${views[view]}`;
+  }
+  setActiveView(view);
+  document.title = `${views[view]} · 情侶共同記帳`;
+  window.scrollTo({ top: 0, behavior: "instant" });
+  if (view === "stats") requestAnimationFrame(refreshView);
+});
+budgetMonth.addEventListener("change", () => {
+  if (!budgetMonth.value) budgetMonth.value = currentMonthString();
+  budgetShowEnded.checked = budgetMonth.value < currentMonthString();
+  refreshBudgetView();
+});
+budgetShowEnded.addEventListener("change", refreshBudgetView);
+document.getElementById("newBudgetBtn").addEventListener("click", () => {
+  resetBudgetForm(); renderBudgetWalletOptions(allWallets); layout.budgetDialog.showModal();
+});
 
 dom.loginBtn.addEventListener("click", async () => {
   try {
@@ -123,19 +165,12 @@ dom.themeToggle.addEventListener("click", () => {
   refreshView();
 });
 
-dom.bottomNavButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    const activeView = setActiveView(button.dataset.targetView);
-    localStorage.setItem("activeView", activeView);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  });
-});
-
 dom.expenseForm.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   if (!allWallets.some((wallet) => !wallet.archived)) {
     alert("請先新增錢包，再新增支出");
+    unlockForm(dom.expenseForm);
     return;
   }
 
@@ -151,6 +186,8 @@ dom.expenseForm.addEventListener("submit", async (event) => {
     resetAddForm();
   } catch (error) {
     alert(error.message);
+  } finally {
+    unlockForm(dom.expenseForm);
   }
 });
 
@@ -186,10 +223,13 @@ dom.walletForm.addEventListener("submit", async (event) => {
   try {
     await createWallet(getWalletFromForm());
     resetWalletForm();
+    layout.walletDialog.close();
     setWalletStatus("錢包已新增，正在同步列表...", "success");
   } catch (error) {
     setWalletStatus(getWalletErrorMessage(error), "error");
+    alert(getWalletErrorMessage(error));
   } finally {
+    unlockForm(dom.walletForm);
     setWalletBusy(false);
   }
 });
@@ -207,6 +247,8 @@ dom.walletTransactionForm.addEventListener("submit", async (event) => {
     refreshWalletView();
   } catch (error) {
     alert(error.message);
+  } finally {
+    unlockForm(dom.walletTransactionForm);
   }
 });
 
@@ -267,6 +309,8 @@ dom.walletTransactionEditForm.addEventListener("submit", async (event) => {
     closeManualWalletTransactionDialog();
   } catch (error) {
     alert(error.message);
+  } finally {
+    unlockForm(dom.walletTransactionEditForm);
   }
 });
 
@@ -285,14 +329,18 @@ dom.budgetForm.addEventListener("submit", async (event) => {
     }
 
     resetBudgetForm();
+    layout.budgetDialog.close();
   } catch (error) {
     setBudgetStatus(getBudgetErrorMessage(error), "error");
+    alert(getBudgetErrorMessage(error));
+  } finally {
+    unlockForm(dom.budgetForm);
   }
 });
 
-dom.cancelBudgetEditBtn.addEventListener("click", resetBudgetForm);
+dom.cancelBudgetEditBtn.addEventListener("click", () => { resetBudgetForm(); layout.budgetDialog.close(); });
 
-dom.budgetList.addEventListener("click", async (event) => {
+layout.budgetPage.addEventListener("click", async (event) => {
   const button = event.target.closest("button[data-action]");
 
   if (!button) {
@@ -308,6 +356,7 @@ dom.budgetList.addEventListener("click", async (event) => {
   if (button.dataset.action === "edit-budget") {
     renderBudgetWalletOptions(allWallets);
     openBudgetEdit(budget);
+    layout.budgetDialog.showModal();
     return;
   }
 
@@ -328,6 +377,7 @@ dom.walletList.addEventListener("click", async (event) => {
   }
 
   if (button.dataset.action === "topup-wallet") {
+    navigate("topup");
     dom.walletTransactionType.value = "topup";
     updateWalletTransactionMode();
     renderWalletOptions(allWallets);
@@ -391,6 +441,8 @@ dom.editForm.addEventListener("submit", async (event) => {
     closeEditDialog();
   } catch (error) {
     alert(error.message);
+  } finally {
+    unlockForm(dom.editForm);
   }
 });
 
@@ -426,6 +478,17 @@ onAuthStateChanged(auth, (user) => {
     allWallets = [];
     allWalletTransactions = [];
     allBudgets = [];
+    transactionDrafts.clear();
+    document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
+    document.querySelectorAll("form").forEach((form) => { form.reset(); unlockForm(form); });
+    resetAddForm(); resetBudgetForm(); resetWalletTransactionForm();
+    if (transactionViews.includes(location.hash.slice(1))) dom.walletTransactionType.value = location.hash.slice(1);
+    updateWalletTransactionMode();
+    renderBudgetWalletOptions([]);
+    budgetMonth.value = currentMonthString(); budgetShowEnded.checked = false;
+    upcomingList.replaceChildren();
+    document.getElementById("upcomingBudgets").open = false;
+    document.getElementById("upcomingBudgets").classList.add("hidden");
     setSignedOutView();
     return;
   }
@@ -566,7 +629,10 @@ function refreshBudgetView() {
     allWalletTransactions
   );
 
-  renderBudgets(summaries);
+  const visible = filterBudgetMonth(summaries, budgetMonth.value, todayString(), budgetShowEnded.checked);
+  renderBudgets(visible.current);
+  renderBudgets(visible.upcoming, upcomingList);
+  document.getElementById("upcomingBudgets").classList.toggle("hidden", !visible.upcoming.length);
 }
 
 function getBudgetErrorMessage(error) {

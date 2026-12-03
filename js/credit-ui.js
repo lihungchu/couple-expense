@@ -1,5 +1,6 @@
 import { subscribeCreditData, saveCreditCard, saveCreditBill, saveCreditPayment, summarizeCreditBill } from "./credit-cards.js";
 import { formatCurrency, todayString } from "./ui.js";
+import { formDialog } from "./layout.js";
 
 export function createCreditUI(root) {
   root.innerHTML = `
@@ -34,6 +35,34 @@ export function createCreditUI(root) {
   const el = (name) => root.querySelector(`[data-${name}]`);
   const cardSelect = el("credit-card"), billSelect = el("credit-bill");
   const cardForm = el("card-form"), billForm = el("bill-form"), paymentForm = el("payment-form");
+  const cardList = document.createElement("div"); cardList.className = "credit-card-list";
+  const detail = document.createElement("div"); detail.className = "credit-detail hidden";
+  let selectedCard = "";
+  const command = (label, handler) => {
+    const button = document.createElement("button"); button.type = "button"; button.className = "secondary-button compact-button"; button.textContent = label; button.onclick = handler; return button;
+  };
+  const openForm = (name, title) => {
+    el(`${name}-details`).querySelector("h2").textContent = title;
+    el(`${name}-details`).showModal();
+  };
+  const addCard = command("新增信用卡", () => { resetForms(); openForm("card", "新增信用卡"); });
+  root.querySelector(".section-heading").append(addCard);
+  cardSelect.closest("label").classList.add("hidden");
+  cardSelect.closest("label").after(cardList, detail);
+  const back = command("返回信用卡清單", () => { selectedCard = ""; resetForms(); render(); });
+  const detailTitle = document.createElement("h3");
+  detail.append(back, detailTitle, el("card-edit").parentElement, billSelect.closest("label"), el("bill-summary"), el("bill-edit").parentElement);
+  const addBill = command("新增帳單", () => { resetForms(); openForm("bill", "新增帳單"); });
+  const addPayment = command("新增還款", () => { resetForms(); render(); openForm("payment", "新增還款"); });
+  detail.append(addBill, addPayment, el("payment-list"));
+  for (const [name, form] of [["card", cardForm], ["bill", billForm], ["payment", paymentForm]]) {
+    const old = el(`${name}-details`);
+    const dialog = formDialog(form, "", `credit-${name}-dialog`);
+    dialog.dataset[`${name}Details`] = "";
+    old.replaceWith(dialog);
+    dialog.addEventListener("cancel", (event) => { if (busy) event.preventDefault(); });
+    const error = document.createElement("p"); error.className = "status-message error full-width hidden"; error.dataset.formError = ""; error.setAttribute("role", "alert"); form.prepend(error);
+  }
   let cards = [], bills = [], payments = [], wallets = [], unsubscribers = [];
   let editingCard = "", editingBill = "", editingPayment = "", busy = false, generation = 0;
   const field = (form, name) => form.elements.namedItem(name);
@@ -44,10 +73,16 @@ export function createCreditUI(root) {
   async function action(work) {
     if (busy) return;
     busy = true;
+    root.querySelectorAll("form").forEach((form) => { form.dataset.busy = "true"; });
     const session = generation;
     root.querySelectorAll("button").forEach((b) => b.disabled = true);
     try { await work(); if (session === generation) status("已儲存"); }
-    catch (error) { if (session === generation) status(error.code === "permission-denied" ? "無法讀寫信用卡資料，請發布新版 Firestore 規則後重新登入。" : error.message); }
+    catch (error) { if (session === generation) {
+      const message = error.code === "permission-denied" ? "無法讀寫信用卡資料，請發布新版 Firestore 規則後重新登入。" : error.message;
+      status(message);
+      const errorBox = root.querySelector("dialog[open] [data-form-error]");
+      if (errorBox) { errorBox.textContent = message; errorBox.classList.remove("hidden"); }
+    } }
     finally { busy = false; render(); }
   }
   function options(select, entries, placeholder) {
@@ -62,7 +97,8 @@ export function createCreditUI(root) {
     field(billForm, "month").disabled = false;
     field(billForm, "month").value = todayString().slice(0, 7);
     field(paymentForm, "date").value = todayString();
-    ["card", "bill", "payment"].forEach((name) => { el(`${name}-details`).open = false; el(`${name}-details`).querySelector("summary").textContent = `新增${{ card: "信用卡", bill: "帳單", payment: "還款" }[name]}`; });
+    ["card", "bill", "payment"].forEach((name) => { el(`${name}-details`).close(); });
+    root.querySelectorAll("[data-form-error]").forEach((box) => { box.textContent = ""; box.classList.add("hidden"); });
     updateWalletField();
   }
   function updateWalletField() {
@@ -73,7 +109,17 @@ export function createCreditUI(root) {
   }
   function render() {
     options(cardSelect, cards.map((c) => [c.id, `${c.name} · ${c.owner}${c.archived ? "（已封存）" : ""}`]), "尚無信用卡");
+    if (selectedCard) cardSelect.value = selectedCard;
     const card = cards.find((c) => c.id === cardSelect.value);
+    cardList.classList.toggle("hidden", Boolean(selectedCard && card));
+    detail.classList.toggle("hidden", !selectedCard || !card);
+    detailTitle.textContent = card ? `${card.name} · ${card.owner}${card.archived ? "（已封存）" : ""}` : "";
+    cardList.replaceChildren();
+    if (!cards.length) cardList.textContent = "尚無信用卡";
+    cards.forEach((item) => {
+      const cardButton = command(`${item.name} · ${item.owner}${item.archived ? "（已封存）" : ""}`, () => { selectedCard = item.id; cardSelect.value = item.id; resetForms(); render(); });
+      cardButton.classList.add("credit-card-link"); cardList.append(cardButton);
+    });
     const cardBills = bills.filter((b) => b.cardId === card?.id).sort((a, b) => b.month.localeCompare(a.month));
     options(billSelect, cardBills.map((b) => [b.id, b.month]), "尚無帳單");
     const bill = cardBills.find((b) => b.id === billSelect.value);
@@ -81,8 +127,10 @@ export function createCreditUI(root) {
     el("card-edit").disabled = busy || !card;
     el("card-archive").disabled = busy || !card || card.archived;
     el("bill-edit").disabled = busy || !bill;
-    el("bill-details").classList.toggle("hidden", !card || (card.archived && !editingBill));
-    el("payment-details").classList.toggle("hidden", !bill);
+    addBill.disabled = busy || !card || card.archived;
+    addPayment.disabled = busy || !bill;
+    billSelect.disabled = busy || !bill;
+    root.querySelectorAll("form").forEach((form) => { form.dataset.busy = String(busy); });
     if (bill) {
       const summary = summarizeCreditBill(bill, payments, todayString());
       el("bill-summary").textContent = `${summary.status} · 應繳 ${formatCurrency(bill.amount)} · 已繳 ${formatCurrency(summary.paid)} · ${summary.remaining < 0 ? "溢繳" : "剩餘未繳"} ${formatCurrency(Math.abs(summary.remaining))} · 截止 ${bill.dueDate}${bill.note ? ` · ${bill.note}` : ""}`;
@@ -107,9 +155,7 @@ export function createCreditUI(root) {
     render();
     ["date", "amount", "note", "walletId"].forEach((key) => field(paymentForm, key).value = payment[key] || "");
     field(paymentForm, "affectsWallet").checked = payment.affectsWallet;
-    updateWalletField(); el("payment-details").open = true;
-    el("payment-details").querySelector("summary").textContent = "編輯還款";
-    paymentForm.scrollIntoView({ block: "center", behavior: "smooth" });
+    updateWalletField(); openForm("payment", "編輯還款");
   }
   cardSelect.onchange = billSelect.onchange = () => { resetForms(); render(); };
   field(paymentForm, "affectsWallet").onchange = updateWalletField;
@@ -117,7 +163,7 @@ export function createCreditUI(root) {
   el("card-edit").onclick = () => {
     const card = cards.find((c) => c.id === cardSelect.value); if (!card) return;
     editingCard = card.id; field(cardForm, "name").value = card.name; field(cardForm, "owner").value = card.owner;
-    el("card-details").open = true; el("card-details").querySelector("summary").textContent = "編輯信用卡";
+    openForm("card", "編輯信用卡");
   };
   el("card-archive").onclick = () => {
     const card = cards.find((c) => c.id === cardSelect.value);
@@ -128,7 +174,7 @@ export function createCreditUI(root) {
     editingBill = bill.id;
     ["month", "amount", "dueDate", "note"].forEach((key) => field(billForm, key).value = bill[key] ?? "");
     field(billForm, "month").disabled = true;
-    el("bill-details").classList.remove("hidden"); el("bill-details").open = true; el("bill-details").querySelector("summary").textContent = "編輯帳單";
+    openForm("bill", "編輯帳單");
   };
   cardForm.onsubmit = (event) => {
     event.preventDefault(); const data = Object.fromEntries(new FormData(cardForm)); const id = editingCard;
@@ -150,6 +196,7 @@ export function createCreditUI(root) {
     start(user) {
       generation++;
       unsubscribers.forEach((unsubscribe) => unsubscribe()); unsubscribers = [];
+      selectedCard = "";
       cards = []; bills = []; payments = []; wallets = []; resetForms(); status(); render();
       if (!user) return;
       const session = generation;
