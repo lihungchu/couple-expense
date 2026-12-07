@@ -5,12 +5,14 @@ export const fixture = {
     { id: "personal", name: "個人錢包", owner: "龍", balance: 20000, archived: false },
     { id: "shared", name: "共同錢包", owner: "共同", balance: 5000, archived: false }
   ],
-  expenses: [{ id: "expense1", date, amount: 100, category: "餐飲", walletId: "personal", payer: "龍" }],
+  expenses: [{ id: "expense1", date, amount: 100, category: "餐飲", walletId: "personal", payer: "龍" },
+    { id: "creditExpense1", date, amount: 1000, category: "餐飲", walletId: "credit:card1", payer: "龍" }],
   walletTransactions: [{ id: "income1", date, amount: 200, type: "income", walletId: "personal" }],
   budgets: [{ id: "budget1", name: "當月預算", startDate: `${date.slice(0, 7)}-01`, endDate: `${date.slice(0, 7)}-31`, amount: 10000, walletIds: ["personal"], archived: false }],
   creditCards: [{ id: "card1", name: "測試信用卡", owner: "龍", archived: false }],
   creditCardBills: [{ id: "bill1", cardId: "card1", month: date.slice(0, 7), amount: 10000, dueDate: date }],
-  creditCardPayments: [{ id: "payment1", billId: "bill1", cardId: "card1", amount: 3000, date, affectsWallet: false, note: "測試還款" }]
+  creditCardPayments: [{ id: "payment1", billId: "bill1", cardId: "card1", amount: 3000, date, affectsWallet: false, note: "測試還款" },
+    { id: "payment2", billId: "", cardId: "card1", amount: 200, date, affectsWallet: true, walletId: "personal" }]
 };
 export const collection = (_, name) => name;
 export const query = (ref) => ref;

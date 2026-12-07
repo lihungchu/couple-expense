@@ -32,6 +32,9 @@ with sync_playwright() as p:
           })''')
     captures = ROOT / ".cache/layout-checks"
     captures.mkdir(parents=True, exist_ok=True)
+    assert page.locator('#walletId option[value="credit:card1"]').count() == 1
+    assert page.locator('#transactionWalletId option[value="credit:card1"]').count() == 0
+    assert page.locator('#budgetWalletChecklist input[value="credit:card1"]').count() == 1
     for width in [360, 390, 430, 1280]:
         page.set_viewport_size({"width": width, "height": 900})
         for theme in ["capybara", "dragon"]:
@@ -53,10 +56,14 @@ with sync_playwright() as p:
             go("credit")
             if page.locator(".credit-card-link").is_visible():
                 page.locator(".credit-card-link").click()
-            for name, selector in [("新增帳單", "bill"), ("新增還款", "payment"), ("編輯信用卡", "card")]:
+            assert "800" in page.locator('[data-card-summary]').inner_text()
+            assert page.locator('[data-payment-list] article').count() == 1
+            for name, selector in [("新增還款", "payment"), ("編輯信用卡", "card")]:
                 page.get_by_role("button", name=name, exact=True).click()
                 assert page.locator(f"#credit-{selector}-dialog").evaluate("e => e.open")
                 assert fits(), f"Credit modal overflow {width}/{selector}"
+                if selector == "payment":
+                    assert page.locator('[data-payment-form] [name="date"]').input_value() == ""
                 page.screenshot(path=str(captures / f"credit-{selector}-{width}-{theme}.png"))
                 page.locator(f"#credit-{selector}-dialog [data-close-dialog]").click()
     go("income")
@@ -73,8 +80,12 @@ with sync_playwright() as p:
     page.go_back()
     page.wait_for_selector('[data-view="wallet"].active-view')
     go("credit")
+    page.get_by_text("舊帳單與還款歷史", exact=True).click()
+    assert "7,000" in page.locator('[data-bill-summary]').inner_text()
+    page.get_by_text("舊帳單與還款歷史", exact=True).click()
     page.get_by_role("button", name="新增還款", exact=True).click()
     page.locator('[data-payment-form] [name="amount"]').fill("1234")
+    page.locator('[data-payment-form] [name="date"]').fill("2026-12-07")
     page.get_by_role("button", name="儲存還款", exact=True).click()
     page.wait_for_selector('#credit-payment-dialog [data-form-error]:not(.hidden)')
     assert page.locator('[data-payment-form] [name="amount"]').input_value() == "1234"
@@ -92,7 +103,7 @@ with sync_playwright() as p:
     page.goto(URL + "tests/index.html")
     page.wait_for_function("document.getElementById('result').textContent !== 'Running...'")
     result = page.locator("#result").inner_text()
-    assert "61 assertions passed" in result and "layout assertions passed" in result, result
+    assert "assertions passed" in result and "layout assertions passed" in result and "Error" not in result, result
     print(result)
-    print("PASS: 96 page/theme/viewport cases, 32 modal checks, routing, drafts, shortcut, refresh, failure retention, logout")
+    print("PASS: 96 page/theme/viewport cases, 32 modal checks, credit selection, debt summary, history isolation, empty repayment date, routing, drafts, failure retention, logout")
     browser.close()

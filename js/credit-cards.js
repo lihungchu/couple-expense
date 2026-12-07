@@ -11,13 +11,13 @@ function money(value, allowZero = false) {
   return amount;
 }
 
-export function saveCreditCard(id, name, owner, archived = false) {
+export function saveCreditCard(id, name, owner, archived = false, openingBalance) {
   if (!name.trim() || !["龍", "卡皮巴拉", "共同"].includes(owner)) throw new Error("請填寫信用卡名稱與持有人");
   const ref = id ? doc(db, "creditCards", id) : doc(collection(db, "creditCards"));
   return runTransaction(db, async (tx) => {
     const old = await tx.get(ref);
     if (id && !old.exists()) throw new Error("信用卡已不存在");
-    tx.set(ref, { name: name.trim(), owner, archived, createdAt: old.data()?.createdAt || serverTimestamp(), updatedAt: serverTimestamp() });
+    tx.set(ref, { ...old.data(), name: name.trim(), owner, archived, openingBalance: money(openingBalance ?? old.data()?.openingBalance ?? 0, true), createdAt: old.data()?.createdAt || serverTimestamp(), updatedAt: serverTimestamp() });
     return ref.id;
   });
 }
@@ -37,7 +37,7 @@ export function saveCreditBill(cardId, entry, editing = false) {
   });
 }
 
-export function saveCreditPayment(id, billId, entry) {
+export function saveCreditPayment(id, billId, entry, cardId = "") {
   const ref = id ? doc(db, "creditCardPayments", id) : doc(collection(db, "creditCardPayments"));
   const next = entry ? { billId, date: entry.date, amount: money(entry.amount), note: entry.note || "", affectsWallet: entry.affectsWallet === true, walletId: entry.affectsWallet ? entry.walletId : "" } : null;
   if (next && (!/^\d{4}-\d{2}-\d{2}$/.test(next.date) || (next.affectsWallet && !next.walletId))) throw new Error("請填寫日期及付款錢包");
@@ -46,8 +46,11 @@ export function saveCreditPayment(id, billId, entry) {
     const old = snapshot.data();
     if (id && !snapshot.exists()) throw new Error("還款紀錄已不存在");
     if (old && old.billId !== billId) throw new Error("還款所屬帳單不一致");
-    const bill = await tx.get(doc(db, "creditCardBills", billId));
-    if (!bill.exists()) throw new Error("帳單已不存在");
+    if (old && cardId && old.cardId !== cardId) throw new Error("還款所屬信用卡不一致");
+    const bill = await tx.get(doc(db, billId ? "creditCardBills" : "creditCards", billId || cardId));
+    if (!bill.exists()) throw new Error("信用卡或帳單已不存在");
+    if (!billId && next && !next.affectsWallet) throw new Error("還款必須指定付款錢包");
+    const paymentCardId = billId ? bill.data().cardId : cardId;
     const deltas = new Map();
     if (old?.affectsWallet) deltas.set(old.walletId, money(old.amount));
     if (next?.affectsWallet) deltas.set(next.walletId, (deltas.get(next.walletId) || 0) - next.amount);
@@ -61,14 +64,20 @@ export function saveCreditPayment(id, billId, entry) {
     for (const [walletId, delta] of deltas) tx.update(doc(db, "wallets", walletId), { balance: increment(delta), updatedAt });
     const linked = doc(db, "walletTransactions", `creditPayment_${ref.id}`);
     if (next) {
-      tx.set(ref, { ...next, cardId: bill.data().cardId, createdAt: old?.createdAt || updatedAt, updatedAt });
-      if (next.affectsWallet) tx.set(linked, { type: "creditCardPayment", walletId: next.walletId, toWalletId: "", amount: next.amount, date: next.date, note: next.note, creditCardPaymentId: ref.id, billId, cardId: bill.data().cardId, affectsBudget: true, createdAt: old?.createdAt || updatedAt, updatedAt });
+      tx.set(ref, { ...next, cardId: paymentCardId, createdAt: old?.createdAt || updatedAt, updatedAt });
+      if (next.affectsWallet) tx.set(linked, { type: "creditCardPayment", walletId: next.walletId, toWalletId: "", amount: next.amount, date: next.date, note: next.note, creditCardPaymentId: ref.id, billId, cardId: paymentCardId, affectsBudget: false, createdAt: old?.createdAt || updatedAt, updatedAt });
       else tx.delete(linked);
     } else {
       tx.delete(ref);
       tx.delete(linked);
     }
   });
+}
+
+export function summarizeCreditCard(card, expenses, payments) {
+  const spent = expenses.filter((e) => e.walletId === `credit:${card.id}`).reduce((sum, e) => sum + Number(e.amount), 0);
+  const paid = payments.filter((p) => p.cardId === card.id && !p.billId).reduce((sum, p) => sum + Number(p.amount), 0);
+  return { spent, paid, remaining: Number(card.openingBalance || 0) + spent - paid };
 }
 
 export function summarizeCreditBill(bill, payments, today) {

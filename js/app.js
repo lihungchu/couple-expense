@@ -82,7 +82,14 @@ import { startNavigation, transactionViews, views } from "./navigation.js";
 
 const layout = setupLayout(dom);
 const unlockForm = installFormLocks();
-const creditUI = createCreditUI(document.getElementById("creditCardSection"));
+const creditUI = createCreditUI(document.getElementById("creditCardSection"), (cards) => {
+  allCreditCards = cards;
+  refreshWalletView(); refreshView();
+});
+let allCreditCards = [];
+function allAccounts() {
+  return [...allWallets, ...allCreditCards.map((card) => ({ ...card, id: `credit:${card.id}`, name: `${card.name}（信用卡）`, isCredit: true }))];
+}
 let allExpenses = [];
 let allWallets = [];
 let allWalletTransactions = [];
@@ -120,14 +127,14 @@ const navigate = startNavigation((view, previous) => {
       dom.walletTransactionForm.reset();
       dom.walletTransactionDate.value = todayString();
       dom.walletTransactionType.value = view;
-      renderWalletOptions(allWallets);
+      renderWalletOptions(allAccounts());
       for (const [id, value, checked] of transactionDrafts.get(view) || []) {
         const field = document.getElementById(id); field.value = value; field.checked = checked;
       }
     }
     dom.walletTransactionType.value = view;
     updateWalletTransactionMode();
-    renderWalletOptions(allWallets);
+    renderWalletOptions(allAccounts());
     dom.walletTransactionForm.querySelector('[type="submit"]').textContent = `新增${views[view]}`;
   }
   setActiveView(view);
@@ -142,7 +149,7 @@ budgetMonth.addEventListener("change", () => {
 });
 budgetShowEnded.addEventListener("change", refreshBudgetView);
 document.getElementById("newBudgetBtn").addEventListener("click", () => {
-  resetBudgetForm(); renderBudgetWalletOptions(allWallets); layout.budgetDialog.showModal();
+  resetBudgetForm(); renderBudgetWalletOptions(allAccounts()); layout.budgetDialog.showModal();
 });
 
 dom.loginBtn.addEventListener("click", async () => {
@@ -168,7 +175,7 @@ dom.themeToggle.addEventListener("click", () => {
 dom.expenseForm.addEventListener("submit", async (event) => {
   event.preventDefault();
 
-  if (!allWallets.some((wallet) => !wallet.archived)) {
+  if (!allAccounts().some((wallet) => !wallet.archived)) {
     alert("請先新增錢包，再新增支出");
     unlockForm(dom.expenseForm);
     return;
@@ -197,7 +204,7 @@ dom.expenseDateFilter.addEventListener("change", refreshExpenseList);
 
 dom.walletTransactionType.addEventListener("change", () => {
   updateWalletTransactionMode();
-  renderWalletOptions(allWallets);
+  renderWalletOptions(allAccounts());
 });
 dom.editWalletTransactionType.addEventListener("change", updateManualWalletTransactionMode);
 
@@ -354,7 +361,7 @@ layout.budgetPage.addEventListener("click", async (event) => {
   }
 
   if (button.dataset.action === "edit-budget") {
-    renderBudgetWalletOptions(allWallets);
+    renderBudgetWalletOptions(allAccounts());
     openBudgetEdit(budget);
     layout.budgetDialog.showModal();
     return;
@@ -380,7 +387,7 @@ dom.walletList.addEventListener("click", async (event) => {
     navigate("topup");
     dom.walletTransactionType.value = "topup";
     updateWalletTransactionMode();
-    renderWalletOptions(allWallets);
+    renderWalletOptions(allAccounts());
     dom.transactionToWalletId.value = button.dataset.id;
     dom.walletTransactionDate.value = todayString();
     dom.walletTransactionAmount.focus();
@@ -413,7 +420,7 @@ dom.expenseList.addEventListener("click", async (event) => {
   }
 
   if (button.dataset.action === "edit") {
-    openEditDialog(expense);
+    openEditDialog(expense, allAccounts());
     return;
   }
 
@@ -498,6 +505,7 @@ onAuthStateChanged(auth, (user) => {
   unsubscribeExpenses = subscribeExpenses(
     (expenses) => {
       allExpenses = expenses;
+      creditUI.setExpenses(expenses);
       refreshView();
     },
     (error) => {
@@ -589,7 +597,7 @@ function refreshExpenseList() {
   );
   const visibleExpenses = selectedDate ? filterExpensesByDate(allExpenses, selectedDate) : [];
 
-  renderExpenses(visibleExpenses, allWallets);
+  renderExpenses(visibleExpenses, allAccounts());
 }
 
 function refreshWalletView() {
@@ -599,10 +607,10 @@ function refreshWalletView() {
   );
 
   renderWallets(allWallets);
-  renderWalletOptions(allWallets);
-  renderBudgetWalletOptions(allWallets);
-  renderStatsWalletOptions(allWallets);
-  renderWalletTransactions(allWalletTransactions, allWallets, {
+  renderWalletOptions(allAccounts());
+  renderBudgetWalletOptions(allAccounts());
+  renderStatsWalletOptions(allAccounts());
+  renderWalletTransactions(allWalletTransactions, allAccounts(), {
     date: selectedTransactionDate,
     filter: dom.walletTransactionFilter.value,
     limit: walletTransactionLimit
@@ -624,7 +632,7 @@ function refreshBudgetView() {
   const summaries = calculateBudgetSummaries(
     allBudgets,
     allExpenses,
-    allWallets,
+    allAccounts(),
     todayString(),
     allWalletTransactions
   );

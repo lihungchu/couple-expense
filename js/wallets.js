@@ -386,13 +386,29 @@ function applyWalletTransaction(transaction, entry, updatedAt) {
   });
 }
 
+function expenseAccountRef(id) {
+  return id.startsWith("credit:") ? doc(db, "creditCards", id.slice(7)) : doc(db, "wallets", id);
+}
+
+async function validateExpenseAccount(transaction, expense, previous = null) {
+  if (!expense.walletId || !Number.isSafeInteger(Number(expense.amount)) || Number(expense.amount) <= 0) throw new Error("請選擇付款帳戶並輸入有效金額");
+  const account = await transaction.get(expenseAccountRef(expense.walletId));
+  if (!account.exists()) throw new Error("付款帳戶已不存在");
+  if (account.data().archived && previous?.walletId !== expense.walletId) throw new Error("請選擇未封存的付款帳戶");
+}
+
+function changeExpenseBalance(transaction, id, delta, updatedAt) {
+  // Credit spending is derived from expenses, not a cash-wallet deduction.
+  if (id && !id.startsWith("credit:")) transaction.update(doc(db, "wallets", id), { balance: increment(delta), updatedAt });
+}
+
 export function createExpenseWithWallet(expense) {
   const expenseRef = doc(expensesRef);
   const transactionRef = doc(db, "walletTransactions", `expense_${expenseRef.id}`);
-  const walletRef = doc(db, "wallets", expense.walletId);
   const amount = Number(expense.amount);
 
   return runTransaction(db, async (transaction) => {
+    await validateExpenseAccount(transaction, expense);
     const createdAt = serverTimestamp();
 
     transaction.set(expenseRef, {
@@ -405,10 +421,7 @@ export function createExpenseWithWallet(expense) {
       createdAt
     });
 
-    transaction.update(walletRef, {
-      balance: increment(-amount),
-      updatedAt: createdAt
-    });
+    changeExpenseBalance(transaction, expense.walletId, -amount, createdAt);
 
     transaction.set(transactionRef, {
       type: "expense",
@@ -430,20 +443,16 @@ export function saveExpenseWithWallet(expenseId, expense) {
 
   return runTransaction(db, async (transaction) => {
     const expenseSnapshot = await transaction.get(expenseRef);
+    if (!expenseSnapshot.exists()) throw new Error("支出已不存在");
     const previousExpense = expenseSnapshot.data() || {};
+    await validateExpenseAccount(transaction, expense, previousExpense);
     const updatedAt = serverTimestamp();
 
     if (previousExpense.walletId) {
-      transaction.update(doc(db, "wallets", previousExpense.walletId), {
-        balance: increment(Number(previousExpense.amount || 0)),
-        updatedAt
-      });
+      changeExpenseBalance(transaction, previousExpense.walletId, Number(previousExpense.amount || 0), updatedAt);
     }
 
-    transaction.update(doc(db, "wallets", expense.walletId), {
-      balance: increment(-amount),
-      updatedAt
-    });
+    changeExpenseBalance(transaction, expense.walletId, -amount, updatedAt);
 
     transaction.update(expenseRef, {
       date: expense.date,
@@ -479,10 +488,7 @@ export function removeExpenseWithWallet(expenseId) {
     const updatedAt = serverTimestamp();
 
     if (expense?.walletId) {
-      transaction.update(doc(db, "wallets", expense.walletId), {
-        balance: increment(Number(expense.amount || 0)),
-        updatedAt
-      });
+      changeExpenseBalance(transaction, expense.walletId, Number(expense.amount || 0), updatedAt);
       transaction.delete(transactionRef);
     }
 

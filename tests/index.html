@@ -7,7 +7,7 @@
   import { runCreditTests } from "./credit-cards.test.js";
   import { runLayoutTests } from "./layout.test.js";
   try {
-    const sources = await Promise.all(["../js/credit-cards.js", "../js/stats.js"].map(async (url) => {
+    const sources = await Promise.all(["../js/credit-cards.js", "../js/stats.js", "../js/wallets.js"].map(async (url) => {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`Cannot load ${url}`);
       return response.text();

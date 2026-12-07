@@ -481,7 +481,7 @@ export function renderBudgetWalletOptions(wallets) {
     input.checked = selected.has(wallet.id);
 
     const text = document.createElement("span");
-    text.textContent = `${wallet.name} (${formatCurrency(wallet.balance)})`;
+    text.textContent = wallet.isCredit ? wallet.name : `${wallet.name} (${formatCurrency(wallet.balance)})`;
 
     option.append(input, text);
     dom.budgetWalletChecklist.append(option);
@@ -519,7 +519,7 @@ export function renderBudgets(budgetSummaries, container = dom.budgetList) {
 
     const source = document.createElement("p");
     source.className = "budget-source";
-    source.textContent = "支出、儲值、還款與計入預算的調整";
+    source.textContent = "支出、刷卡、儲值與計入預算的調整";
 
     const metrics = document.createElement("div");
     metrics.className = "budget-metrics";
@@ -638,11 +638,14 @@ export function renderWallets(wallets) {
 
 export function renderWalletOptions(wallets) {
   const activeWallets = wallets.filter((wallet) => !wallet.archived);
-  const commonWallets = activeWallets.filter((wallet) => wallet.owner === "共同");
+  const cashWallets = activeWallets.filter((wallet) => !wallet.isCredit);
+  const commonWallets = cashWallets.filter((wallet) => wallet.owner === "共同");
   const selects = [dom.walletId, dom.editWalletId, dom.transactionWalletId];
 
   selects.forEach((select) => {
     const currentValue = select.value;
+    const choices = select === dom.transactionWalletId ? cashWallets
+      : select === dom.editWalletId ? wallets.filter((w) => !w.archived || w.id === currentValue) : activeWallets;
     select.replaceChildren();
 
     const placeholder = document.createElement("option");
@@ -650,19 +653,19 @@ export function renderWalletOptions(wallets) {
     placeholder.textContent = activeWallets.length ? "請選擇錢包" : "請先新增錢包";
     select.append(placeholder);
 
-    activeWallets.forEach((wallet) => {
+    choices.forEach((wallet) => {
       const option = document.createElement("option");
       option.value = wallet.id;
-      option.textContent = `${wallet.name} (${formatCurrency(wallet.balance)})`;
+      option.textContent = wallet.isCredit ? wallet.name : `${wallet.name} (${formatCurrency(wallet.balance)})`;
       select.append(option);
     });
 
-    if (activeWallets.some((wallet) => wallet.id === currentValue)) {
+    if (choices.some((wallet) => wallet.id === currentValue)) {
       select.value = currentValue;
     }
   });
 
-  renderWalletSelect(dom.transactionToWalletId, dom.walletTransactionType.value === "topup" ? commonWallets : activeWallets);
+  renderWalletSelect(dom.transactionToWalletId, dom.walletTransactionType.value === "topup" ? commonWallets : cashWallets);
 }
 
 function createMetric(label, value) {
@@ -1061,12 +1064,16 @@ function createExpenseItem(expense, wallets) {
   return item;
 }
 
-export function openEditDialog(expense) {
+export function openEditDialog(expense, accounts = []) {
   dom.editId.value = expense.id;
   dom.editDate.value = expense.date || todayString();
   dom.editAmount.value = Number(expense.amount || 0);
   dom.editCategory.value = expense.category || "其他";
   dom.editPayer.value = normalizePayer(expense.payer) || "龍";
+  const account = accounts.find((item) => item.id === expense.walletId);
+  if (account && ![...dom.editWalletId.options].some((option) => option.value === account.id)) {
+    dom.editWalletId.add(new Option(`${account.name}（已封存）`, account.id));
+  }
   dom.editWalletId.value = expense.walletId || "";
   dom.editNote.value = expense.note || "";
 

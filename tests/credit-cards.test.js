@@ -1,4 +1,4 @@
-export async function runCreditTests(creditSource, statsSource) {
+export async function runCreditTests(creditSource, statsSource, walletSource) {
   let data = new Map(), sequence = 0, count = 0;
   const assert = (condition, message) => { if (!condition) throw new Error(message); count++; };
   const collection = (_, name) => name;
@@ -32,7 +32,7 @@ export async function runCreditTests(creditSource, statsSource) {
     return result;
   };
   const source = creditSource.replace(/^import .*;\r?\n/gm, "").replace(/export /g, "");
-  const api = new Function("collection", "doc", "onSnapshot", "runTransaction", "serverTimestamp", "increment", "db", `${source}; return { saveCreditBill, saveCreditPayment, summarizeCreditBill };`)(collection, doc, () => {}, runTransaction, () => "timestamp", increment, {});
+  const api = new Function("collection", "doc", "onSnapshot", "runTransaction", "serverTimestamp", "increment", "db", `${source}; return { saveCreditCard, saveCreditBill, saveCreditPayment, summarizeCreditBill, summarizeCreditCard };`)(collection, doc, () => {}, runTransaction, () => "timestamp", increment, {});
   const stats = new Function(`${statsSource.replace(/export /g, "")}; return calculateBudgetSummaries;`)();
   data.set("creditCards/card", { name: "Card", archived: false });
   data.set("wallets/a", { balance: 20000 });
@@ -51,7 +51,7 @@ export async function runCreditTests(creditSource, statsSource) {
   assert(data.get("wallets/a").balance === 17000, "Wallet deducted");
   const budget = [{ walletIds: ["a"], amount: 10000, startDate: "2026-12-01", endDate: "2026-12-31" }];
   const transactions = () => [...data.entries()].filter(([key]) => key.startsWith("walletTransactions/")).map(([, value]) => value);
-  assert(stats(budget, [], [], "2026-12-03", transactions())[0].spent === 3000, "Budget counts linked payment once");
+  assert(stats(budget, [], [], "2026-12-03", transactions())[0].spent === 0, "Repayment is not a second expense");
   await api.saveCreditPayment(id, billId, { ...payment, amount: 4000 });
   assert(summary().remaining === 6000 && data.get("wallets/a").balance === 16000, "Editing amount applies difference");
   await api.saveCreditPayment(id, billId, { ...payment, amount: 4000, walletId: "b" });
@@ -80,5 +80,51 @@ export async function runCreditTests(creditSource, statsSource) {
   assert(data.get(`creditCardBills/${billId}`).amount === 9000, "Archived card historical bill remains editable");
   data.set("wallets/a", { balance: 20000, archived: true });
   await rejects(() => api.saveCreditPayment("", billId, payment), "New payment cannot use archived wallet");
+  data.set("wallets/a", { balance: 20000 });
+  await api.saveCreditCard("card", "Card", "龍", false, 0);
+  const card = () => ({ ...data.get("creditCards/card"), id: "card" });
+  const purchases = () => [...data.entries()].filter(([key]) => key.startsWith("expenses/")).map(([key, value]) => ({ ...value, id: key.split("/")[1] }));
+  const repayments = () => [...data.entries()].filter(([key]) => key.startsWith("creditCardPayments/")).map(([, value]) => value);
+  const balance = () => api.summarizeCreditCard(card(), purchases(), repayments()).remaining;
+  assert(balance() === 0, "Old bills and payments excluded from new balance");
+  await api.saveCreditCard("card", "Card", "龍", false, 10000);
+  assert(balance() === 10000, "Opening debt configurable");
+  const walletCode = walletSource.replace(/import\s+[\s\S]*?;\r?\n/g, "").replace(/export /g, "");
+  const walletAPI = new Function("collection", "doc", "runTransaction", "serverTimestamp", "increment", "db", `${walletCode}; return { createExpenseWithWallet, saveExpenseWithWallet, removeExpenseWithWallet };`)(collection, doc, runTransaction, () => "timestamp", increment, {});
+  const purchase = { walletId: "credit:card", date: "2026-12-07", amount: 1000, category: "餐飲", payer: "龍" };
+  await walletAPI.createExpenseWithWallet(purchase);
+  const purchaseId = purchases()[0].id;
+  assert(balance() === 11000 && data.get("wallets/a").balance === 20000, "Card purchase increases debt without cash debit");
+  const creditBudget = [{ walletIds: ["credit:card", "a"], amount: 5000, startDate: "2026-12-01", endDate: "2026-12-31" }];
+  const spent = () => stats(creditBudget, purchases(), [], "2026-12-07", transactions())[0].spent;
+  assert(spent() === 1000, "Purchase counted immediately");
+  const beforePayments = new Set(data.keys());
+  await api.saveCreditPayment("", "", payment, "card");
+  const repaymentPath = [...data.keys()].find((key) => key.startsWith("creditCardPayments/") && !beforePayments.has(key));
+  const repaymentId = repaymentPath.split("/")[1];
+  assert(balance() === 8000 && data.get("wallets/a").balance === 17000 && spent() === 1000, "Repayment lowers cash and debt, not budget");
+  assert(transactions().find((t) => t.creditCardPaymentId === repaymentId).affectsBudget === false, "New repayment explicitly excluded from budget");
+  await api.saveCreditPayment(repaymentId, "", { ...payment, amount: 4000, walletId: "b", date: "2026-12-08" }, "card");
+  assert(balance() === 7000 && data.get("wallets/a").balance === 20000 && data.get("wallets/b").balance === 6000, "Repayment wallet and amount edits reverse previous debit");
+  await api.saveCreditPayment(repaymentId, "", null, "card");
+  assert(balance() === 11000 && data.get("wallets/b").balance === 10000, "Deleting repayment restores debt and cash");
+  await rejects(() => api.saveCreditPayment("", "", { ...payment, date: "" }, "card"), "Explicit date required");
+  await rejects(() => api.saveCreditPayment("", "", { ...payment, affectsWallet: false }, "card"), "New repayment must debit wallet");
+  await rejects(() => api.saveCreditPayment("", "", { ...payment, walletId: "missing" }, "card"), "Missing wallet rejects atomically");
+  for (const amount of [0, -1, NaN]) await rejects(() => api.saveCreditPayment("", "", { ...payment, amount }, "card"), "Invalid repayment");
+  await walletAPI.saveExpenseWithWallet(purchaseId, { ...purchase, amount: 2000 });
+  assert(balance() === 12000 && spent() === 2000, "Editing purchase updates debt and budget");
+  await walletAPI.saveExpenseWithWallet(purchaseId, { ...purchase, walletId: "a" });
+  assert(balance() === 10000 && data.get("wallets/a").balance === 19000, "Move card purchase to cash wallet");
+  await walletAPI.saveExpenseWithWallet(purchaseId, purchase);
+  assert(balance() === 11000 && data.get("wallets/a").balance === 20000, "Move cash purchase back to credit");
+  await walletAPI.removeExpenseWithWallet(purchaseId);
+  assert(balance() === 10000 && spent() === 0, "Deleting purchase reverses debt and budget");
+  await api.saveCreditPayment("", "", { ...payment, amount: 12000 }, "card");
+  assert(balance() === -2000, "Overpayment retained as credit");
+  await api.saveCreditCard("card", "Card", "龍", true);
+  assert(card().openingBalance === 10000, "Archive preserves opening debt");
+  await rejects(() => walletAPI.createExpenseWithWallet(purchase), "Archived card blocks new purchases");
+  assert(data.has(`creditCardBills/${billId}`), "Legacy history preserved");
   return `${count} assertions passed`;
 }
