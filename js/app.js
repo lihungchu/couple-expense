@@ -23,6 +23,7 @@ import {
 } from "./wallets.js";
 import {
   calculateBudgetSummaries,
+  calculateDailyBudgetSummaries,
   calculateCategoryStats,
   filterExpensesByDate,
   filterExpensesByMonth,
@@ -77,11 +78,14 @@ import {
 } from "./ui.js";
 
 import { createCreditUI } from "./credit-ui.js";
+import { createDailyBudgetSummary } from "./daily-budget.js";
 import { setupLayout, installFormLocks } from "./layout.js";
 import { startNavigation, transactionViews, views } from "./navigation.js";
 
 const layout = setupLayout(dom);
 const unlockForm = installFormLocks();
+const dailyBudget = createDailyBudgetSummary();
+const dailySources = { budgets: "pending", expenses: "pending", transactions: "pending" };
 const creditUI = createCreditUI(document.getElementById("creditCardSection"), (cards) => {
   allCreditCards = cards;
   refreshWalletView(); refreshView();
@@ -459,6 +463,8 @@ dom.closeWalletTransactionEditBtn.addEventListener("click", closeManualWalletTra
 dom.cancelWalletTransactionEditBtn.addEventListener("click", closeManualWalletTransactionDialog);
 
 onAuthStateChanged(auth, (user) => {
+  Object.keys(dailySources).forEach((key) => { dailySources[key] = "pending"; });
+  dailyBudget.render([], todayString(), "載入中...");
   creditUI.start(user);
   if (unsubscribeExpenses) {
     unsubscribeExpenses();
@@ -504,11 +510,13 @@ onAuthStateChanged(auth, (user) => {
 
   unsubscribeExpenses = subscribeExpenses(
     (expenses) => {
+      dailySources.expenses = "ready";
       allExpenses = expenses;
       creditUI.setExpenses(expenses);
       refreshView();
     },
     (error) => {
+      dailySources.expenses = "error"; refreshDailyBudget();
       alert(`讀取資料失敗：${error.message}`);
     }
   );
@@ -530,20 +538,24 @@ onAuthStateChanged(auth, (user) => {
 
   unsubscribeWalletTransactions = subscribeWalletTransactions(
     (transactions) => {
+      dailySources.transactions = "ready";
       allWalletTransactions = transactions;
       refreshWalletView();
     },
     (error) => {
+      dailySources.transactions = "error"; refreshDailyBudget();
       setWalletStatus(getWalletErrorMessage(error), "error");
     }
   );
 
   unsubscribeBudgets = subscribeBudgets(
     (budgets) => {
+      dailySources.budgets = "ready";
       allBudgets = budgets;
       refreshBudgetView();
     },
     (error) => {
+      dailySources.budgets = "error"; refreshDailyBudget();
       setBudgetStatus(getBudgetErrorMessage(error), "error");
     }
   );
@@ -629,6 +641,7 @@ function getWalletErrorMessage(error) {
 }
 
 function refreshBudgetView() {
+  refreshDailyBudget();
   const summaries = calculateBudgetSummaries(
     allBudgets,
     allExpenses,
@@ -642,6 +655,27 @@ function refreshBudgetView() {
   renderBudgets(visible.upcoming, upcomingList);
   document.getElementById("upcomingBudgets").classList.toggle("hidden", !visible.upcoming.length);
 }
+
+function refreshDailyBudget() {
+  const sources = Object.values(dailySources);
+  const status = sources.includes("error") ? "今日預算讀取失敗，請重新載入頁面。"
+    : sources.includes("pending") ? "載入中..." : "";
+  const today = todayString();
+  dailyBudget.render(status ? [] : calculateDailyBudgetSummaries(allBudgets, allExpenses, allWalletTransactions, today), today, status);
+}
+
+let dailyRefreshTimer;
+function scheduleDailyRefresh() {
+  clearTimeout(dailyRefreshTimer);
+  const now = new Date();
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  dailyRefreshTimer = setTimeout(() => { refreshBudgetView(); scheduleDailyRefresh(); }, midnight - now + 100);
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") { refreshBudgetView(); scheduleDailyRefresh(); }
+});
+window.addEventListener("pageshow", () => { refreshBudgetView(); scheduleDailyRefresh(); });
+scheduleDailyRefresh();
 
 function getBudgetErrorMessage(error) {
   const message = error?.message || String(error);

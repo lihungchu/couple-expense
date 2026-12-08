@@ -48,6 +48,21 @@
           <span class="badge">共同花費</span>
         </div>
 
+        <section id="dailyBudgetSummary" class="daily-budget" aria-label="今日預算">
+          <div class="daily-budget-heading">
+            <label for="dailyBudgetSelect">今日預算<select id="dailyBudgetSelect" disabled></select></label>
+            <time id="dailyBudgetDate"></time>
+          </div>
+          <p id="dailyBudgetStatus" role="status">載入中...</p>
+          <a id="dailyBudgetLink" class="hidden" href="#budget">前往預算</a>
+          <dl id="dailyBudgetMetrics" class="daily-budget-metrics hidden" aria-live="polite">
+            <div><dt>今日可用</dt><dd id="dailyBudgetAvailable"></dd></div>
+            <div><dt>今日已花</dt><dd id="dailyBudgetSpent"></dd></div>
+            <div><dt>今日剩餘</dt><dd id="dailyBudgetRemaining"></dd></div>
+          </dl>
+          <p id="dailyBudgetWarning" class="daily-budget-warning hidden" role="status"></p>
+        </section>
+
         <form id="expenseForm" class="expense-form">
           <label>
             <span>日期</span>

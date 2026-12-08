@@ -6,13 +6,14 @@
 <script type="module">
   import { runCreditTests } from "./credit-cards.test.js";
   import { runLayoutTests } from "./layout.test.js";
+  import { runDailyBudgetTests } from "./daily-budget.test.js";
   try {
     const sources = await Promise.all(["../js/credit-cards.js", "../js/stats.js", "../js/wallets.js"].map(async (url) => {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`Cannot load ${url}`);
       return response.text();
     }));
-    document.getElementById("result").textContent = `${await runCreditTests(...sources)}\n${runLayoutTests()}`;
+    document.getElementById("result").textContent = `${await runCreditTests(...sources)}\n${runLayoutTests()}\n${runDailyBudgetTests()}`;
   } catch (error) {
     document.getElementById("result").textContent = error.stack;
     console.error(error);

@@ -20,10 +20,17 @@ export const orderBy = () => null;
 export const doc = (...args) => ({ id: args.at(-1) });
 export const serverTimestamp = () => null;
 export const increment = (amount) => amount;
+const listeners = new Map();
+export function publishFixture(ref, entries) {
+  fixture[ref] = entries;
+  for (const next of listeners.get(ref) || []) next({ docs: entries.map(({id, ...data}) => ({ id, data: () => data })) });
+}
 export function onSnapshot(ref, next) {
   let active = true;
+  if (!listeners.has(ref)) listeners.set(ref, new Set());
+  listeners.get(ref).add(next);
   queueMicrotask(() => { if (active) next({ docs: (fixture[ref] || []).map(({id, ...data}) => ({ id, data: () => data })) }); });
-  return () => { active = false; };
+  return () => { active = false; listeners.get(ref).delete(next); };
 }
 export async function runTransaction() { throw new Error("模擬儲存失敗"); }
 export async function addDoc() { throw new Error("模擬儲存失敗"); }

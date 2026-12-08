@@ -833,6 +833,15 @@ select:focus {
 .feature-menu button,
 .credit-card-link { text-align: left; min-height: 52px; padding: 12px; }
 .mobile-back { margin-bottom: 16px; }
+.daily-budget { padding: 0 0 18px; margin-bottom: 18px; border-bottom: 1px solid var(--line); min-width: 0; }
+.daily-budget-heading { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.daily-budget-heading label { flex: 1 1 180px; min-width: 0; }
+.daily-budget-heading time { font-size: 12px; color: var(--muted); padding-bottom: 12px; }
+.daily-budget-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 0; }
+.daily-budget-metrics div { min-width: 0; }
+.daily-budget-metrics dt { font-size: 12px; color: var(--muted); }
+.daily-budget-metrics dd { margin: 6px 0 0; font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.daily-budget-warning { background: var(--danger-bg); padding: 8px; border-radius: 6px; overflow-wrap: anywhere; }
 .page-filters { display: flex; gap: 16px; align-items: end; flex-wrap: wrap; }
 .page-filters > * { flex: 1; min-width: 0; }
 #upcomingBudgets summary { padding: 14px 0; cursor: pointer; }

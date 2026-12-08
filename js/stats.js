@@ -129,6 +129,31 @@ export function filterBudgetMonth(budgets, month, today, showEnded = false) {
   return result;
 }
 
+function budgetSpending(budget, expenses, transactions) {
+  const matches = (entry) => isDateInRange(entry.date, budget.startDate, budget.endDate)
+    && (budget.walletIds || []).includes(entry.walletId || "__unlinked__");
+  const entries = expenses.filter(matches).map((entry) => ({ date: entry.date, amount: Number(entry.amount || 0) }));
+  transactions.filter(matches).forEach((entry) => {
+    if (entry.affectsBudget !== true) return;
+    if (entry.type === "topup") entries.push({ date: entry.date, amount: Number(entry.amount || 0) });
+    if (entry.type === "adjustment" && Number(entry.amount) < 0) entries.push({ date: entry.date, amount: -Number(entry.amount) });
+  });
+  return entries;
+}
+
+export function calculateDailyBudgetSummaries(budgets, expenses, transactions, today) {
+  return budgets.filter((budget) => !budget.archived && isDateInRange(today, budget.startDate, budget.endDate))
+    .map((budget) => {
+      const entries = budgetSpending(budget, expenses, transactions);
+      const beforeToday = entries.reduce((sum, entry) => sum + (entry.date < today ? entry.amount : 0), 0);
+      const todaySpent = entries.reduce((sum, entry) => sum + (entry.date === today ? entry.amount : 0), 0);
+      const todayAvailable = Math.max(0, Number(budget.amount) - beforeToday) / calculateDaysLeft(today, budget.endDate);
+      const totalSpent = entries.reduce((sum, entry) => sum + entry.amount, 0);
+      return { ...budget, todayAvailable, todaySpent, todayRemaining: Math.max(0, todayAvailable - todaySpent),
+        dailyOver: Math.max(0, todaySpent - todayAvailable), budgetOver: Math.max(0, totalSpent - Number(budget.amount)) };
+    }).sort((a, b) => a.endDate.localeCompare(b.endDate) || String(a.id).localeCompare(String(b.id)));
+}
+
 export function calculateBudgetSummaries(budgets, expenses, wallets, today, walletTransactions = []) {
   const walletMap = new Map(wallets.map((wallet) => [wallet.id, wallet]));
 
@@ -136,51 +161,7 @@ export function calculateBudgetSummaries(budgets, expenses, wallets, today, wall
     .filter((budget) => !budget.archived)
     .map((budget) => {
       const walletIds = budget.walletIds || [];
-      const expenseTotal = expenses.reduce((sum, expense) => {
-        if (!isDateInRange(expense.date, budget.startDate, budget.endDate)) {
-          return sum;
-        }
-
-        if (!walletIds.includes(expense.walletId || "__unlinked__")) {
-          return sum;
-        }
-
-        return sum + Number(expense.amount || 0);
-      }, 0);
-      const adjustmentTotal = walletTransactions.reduce((sum, entry) => {
-        if (entry.type !== "adjustment" || entry.affectsBudget !== true) {
-          return sum;
-        }
-
-        if (!isDateInRange(entry.date, budget.startDate, budget.endDate)) {
-          return sum;
-        }
-
-        if (!walletIds.includes(entry.walletId || "__unlinked__")) {
-          return sum;
-        }
-
-        const difference = Number(entry.amount || 0);
-
-        return difference < 0 ? sum + Math.abs(difference) : sum;
-      }, 0);
-      const topupTotal = walletTransactions.reduce((sum, entry) => {
-        if (entry.type !== "topup" || entry.affectsBudget !== true) {
-          return sum;
-        }
-
-        if (!isDateInRange(entry.date, budget.startDate, budget.endDate)) {
-          return sum;
-        }
-
-        if (!walletIds.includes(entry.walletId || "__unlinked__")) {
-          return sum;
-        }
-
-        return sum + Number(entry.amount || 0);
-      }, 0);
-
-      const spent = expenseTotal + adjustmentTotal + topupTotal;
+      const spent = budgetSpending(budget, expenses, walletTransactions).reduce((sum, entry) => sum + entry.amount, 0);
       const amount = Number(budget.amount || 0);
       const remaining = amount - spent;
       const daysLeft = calculateDaysLeft(today, budget.endDate);
@@ -204,8 +185,8 @@ export function calculateBudgetSummaries(budgets, expenses, wallets, today, wall
 }
 
 function calculateDaysLeft(today, endDate) {
-  const todayDate = new Date(`${today}T00:00:00`);
-  const end = new Date(`${endDate}T00:00:00`);
+  const todayDate = new Date(`${today}T00:00:00Z`);
+  const end = new Date(`${endDate}T00:00:00Z`);
   const diffDays = Math.floor((end - todayDate) / 86400000) + 1;
 
   return Math.max(diffDays, 1);
