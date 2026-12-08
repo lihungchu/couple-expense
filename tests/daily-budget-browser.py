@@ -1,4 +1,5 @@
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from datetime import datetime, timezone
 from playwright.sync_api import sync_playwright
 
@@ -6,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 AUTH = '''export const auth = {}, googleProvider = {}, db = {};
 export function onAuthStateChanged(_, next) { queueMicrotask(() => next({email: "test@example.test"})); }
 export async function signInWithPopup() {} export async function signOut() {}'''
-with sync_playwright() as p:
+with TemporaryDirectory(prefix="couple-expense-daily-") as capture_dir, sync_playwright() as p:
     browser = p.chromium.launch(channel="msedge", headless=True)
     context = browser.new_context(service_workers="block", timezone_id="Asia/Taipei")
     context.route("**/js/firebase.js", lambda route: route.fulfill(body=AUTH, content_type="text/javascript"))
@@ -48,8 +49,7 @@ with sync_playwright() as p:
     page.evaluate("mock.publishFixture('walletTransactions', [{id:'payment', type:'creditCardPayment', date:'2026-12-08', walletId:'personal', amount:1000, affectsBudget:true}])")
     assert value('Spent') == '0'
     page.evaluate("mock.publishFixture('expenses', [{id:'today', date:'2026-12-08', walletId:'personal', amount:100}])")
-    captures = ROOT / '.cache/daily-budget-checks'
-    captures.mkdir(parents=True, exist_ok=True)
+    captures = Path(capture_dir)
     for width in [360, 390, 430, 1280]:
         page.set_viewport_size({'width': width, 'height': 900})
         for theme in ['capybara', 'dragon']:

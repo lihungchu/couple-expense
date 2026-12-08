@@ -1,4 +1,5 @@
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,7 +10,7 @@ export async function signInWithPopup() {}
 export async function signOut() { window.testSignOut(); }
 export const db = {};'''
 
-with sync_playwright() as p:
+with TemporaryDirectory(prefix="couple-expense-layout-") as capture_dir, sync_playwright() as p:
     browser = p.chromium.launch(channel="msedge", headless=True)
     context = browser.new_context(service_workers="block")
     context.route("**/js/firebase.js", lambda route: route.fulfill(body=AUTH, content_type="text/javascript"))
@@ -30,8 +31,7 @@ with sync_playwright() as p:
           [...document.querySelectorAll('input, select, button, dialog[open]')].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').every(e => {
             const r = e.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1;
           })''')
-    captures = ROOT / ".cache/layout-checks"
-    captures.mkdir(parents=True, exist_ok=True)
+    captures = Path(capture_dir)
     assert page.locator('#walletId option[value="credit:card1"]').count() == 1
     assert page.locator('#transactionWalletId option[value="credit:card1"]').count() == 0
     assert page.locator('#budgetWalletChecklist input[value="credit:card1"]').count() == 1
